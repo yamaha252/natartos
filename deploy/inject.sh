@@ -82,7 +82,14 @@ while true; do
     PRELOAD=$(build_preload)
     export LD_PRELOAD="$PRELOAD"
     log "start dji_glasses LD_PRELOAD=$PRELOAD"
-    if [ -x /system/bin/runcon ]; then
+    # If we already run in dji_glasses's own domain (e.g. launched from a boot-time startup step inside
+    # dji_sys, which is dji_services), do NOT runcon: dji_glasses inherits the domain directly.
+    # runcon's setexec is denied for dji_services under enforcing, so skipping it there is both
+    # correct and necessary. The tethered flow runs inject.sh in the su domain and still uses runcon.
+    if cat /proc/self/attr/current 2>/dev/null | grep -q "$GLASSES_DOMAIN"; then
+        log "already $GLASSES_DOMAIN — launching dji_glasses directly (no runcon)"
+        /system/bin/dji_glasses -g -f
+    elif [ -x /system/bin/runcon ]; then
         runcon "$GLASSES_DOMAIN" /system/bin/dji_glasses -g -f
     else
         log "runcon missing — launching in current domain (video may stay black)"
