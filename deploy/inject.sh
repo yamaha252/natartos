@@ -1,6 +1,8 @@
 #!/system/bin/sh
 # natartos inject — restart dji_glasses with LD_PRELOAD + respawn
-# Respawn up to MAX_CRASHES times within WINDOW_SEC, then give up.
+# Respawn up to MAX_CRASHES times within WINDOW_SEC, then give up — and hand
+# dji_glasses back to init (stock, no loader), so giving up never leaves the
+# goggles without their UI.
 MAX_CRASHES=5
 WINDOW_SEC=120
 LOG=/data/local/tmp/natartos_inject.log
@@ -50,6 +52,25 @@ build_preload() {
     echo "$P"
 }
 
+# Give-up path: we stopped init's dji_glasses service at the top, so nothing would
+# bring the UI back on its own. Start the stock service again (init launches it
+# without LD_PRELOAD, in its own domain) and confirm it came up; retry once.
+restore_stock() {
+    unset LD_PRELOAD
+    for attempt in 1 2; do
+        start dji_glasses 2>/dev/null
+        sleep 3
+        PID=$(pidof dji_glasses)
+        if [ -n "$PID" ]; then
+            log "stock dji_glasses restored via init (pid=$PID)"
+            return 0
+        fi
+        log "stock dji_glasses not up after start (attempt $attempt)"
+    done
+    log "FAILED to restore stock dji_glasses — reboot the goggles"
+    return 1
+}
+
 crash_count=0
 last_reset=$(date +%s)
 
@@ -88,6 +109,7 @@ while true; do
 
     if [ "$crash_count" -ge "$MAX_CRASHES" ]; then
         log "GIVE UP: $crash_count crashes in ${elapsed}s"
+        restore_stock
         break
     fi
 
