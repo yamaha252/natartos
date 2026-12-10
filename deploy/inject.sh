@@ -6,6 +6,14 @@ WINDOW_SEC=120
 LOG=/data/local/tmp/natartos_inject.log
 PIDFILE=/data/local/tmp/natartos_inject.pid
 
+# dji_glasses must run in its proper SELinux domain. inject.sh runs in the shell's
+# `su` domain, and a dji_glasses started directly from here inherits `su` — where
+# the on-device video service (mediadatacenter) refuses the client and the camera
+# feed stays black, even with SELinux globally permissive (the refusal is an
+# app-level context check, not a kernel enforce). `start dji_glasses` (init) runs
+# it as dji_services, so we transition into that domain with runcon.
+GLASSES_DOMAIN=u:r:dji_services:s0
+
 log() { echo "$(date '+%H:%M:%S') $1" >> "$LOG"; }
 
 # ── Single-instance guard ──
@@ -53,7 +61,12 @@ while true; do
     PRELOAD=$(build_preload)
     export LD_PRELOAD="$PRELOAD"
     log "start dji_glasses LD_PRELOAD=$PRELOAD"
-    /system/bin/dji_glasses -g -f
+    if [ -x /system/bin/runcon ]; then
+        runcon "$GLASSES_DOMAIN" /system/bin/dji_glasses -g -f
+    else
+        log "runcon missing — launching in current domain (video may stay black)"
+        /system/bin/dji_glasses -g -f
+    fi
     EXIT=$?
     log "exited code=$EXIT"
 
